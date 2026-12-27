@@ -26,6 +26,12 @@ pub struct Config {
     #[arg(long, env, default_value_t = 2, value_parser = clap::value_parser!(u16).range(1..))]
     pub max_concurrent_requests: u16,
 
+    #[command(flatten)]
+    pub inference: InferenceConfig,
+}
+
+#[derive(clap::Args)]
+pub struct InferenceConfig {
     /// Directory containing uncompressed TinyASR, Silero VAD, TinyLID and TinyPar files.
     #[arg(long, env = "TINYASR_MODEL_DIR", default_value = "models")]
     pub model_dir: PathBuf,
@@ -68,7 +74,7 @@ impl Config {
             );
         }
         ensure!(
-            self.context_score.is_finite() && self.context_score > 0.0,
+            self.inference.context_score.is_finite() && self.inference.context_score > 0.0,
             "TINYASR_CONTEXT_SCORE must be finite and positive"
         );
         Ok(())
