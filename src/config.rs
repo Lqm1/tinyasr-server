@@ -56,6 +56,10 @@ pub struct InferenceConfig {
     #[arg(long, env = "TINYASR_CONTEXT_SCORE", default_value_t = tinyasr::DEFAULT_CONTEXT_SCORE)]
     pub context_score: f32,
 
+    /// Comma-separated vocabulary hints used when the client supplies no prompt.
+    #[arg(long, env = "TINYASR_HOTWORDS", value_delimiter = ',')]
+    pub hotwords: Vec<String>,
+
     /// Number of recently used ASR packs to keep in memory.
     #[arg(long, env = "TINYASR_CACHE_SIZE", default_value_t = 2, value_parser = clap::value_parser!(u16).range(1..))]
     pub cache_size: u16,

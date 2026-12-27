@@ -101,6 +101,7 @@ impl Engine {
         mut chunks: impl Iterator<Item = Vec<f32>>,
         language: Option<&str>,
         prompt: &str,
+        keywords: &[String],
     ) -> Result<Transcript, InferenceError> {
         let mut prefix = Vec::new();
         let mut skipped = 0;
@@ -141,6 +142,14 @@ impl Engine {
             .map_err(|_| InferenceError::UnsupportedLanguage)?;
         if !prompt.is_empty() {
             decoder.set_context(&[(prompt, 1.0)], self.config.context_score);
+        } else {
+            let hints = if keywords.is_empty() {
+                &self.config.hotwords
+            } else {
+                keywords
+            };
+            let phrases: Vec<_> = hints.iter().map(String::as_str).collect();
+            decoder.set_context_phrases(&phrases, self.config.context_score);
         }
 
         let mut samples = skipped;
