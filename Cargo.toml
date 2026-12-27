@@ -2,5 +2,12 @@
 name = "tinyasr-server"
 version = "0.1.0"
 edition = "2024"
+description = "Self-hosted OpenAI-compatible speech transcription with TinyASR"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Lqm1/tinyasr-server"
+publish = false
 
 [dependencies]
+anyhow = "1"
+clap = { version = "4.6", features = ["derive", "env"] }
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "39021c5372df3d311c9968583c60331e03ab097b" }
