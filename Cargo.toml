@@ -12,3 +12,4 @@ anyhow = "1"
 clap = { version = "4.6", features = ["derive", "env"] }
 tempfile = "3"
 tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "39021c5372df3d311c9968583c60331e03ab097b" }
+tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
