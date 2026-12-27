@@ -71,6 +71,8 @@ console.log(result.text, result.segments);
 
 ## API compatibility
 
+Use the [OpenAPI 3.1 description](openapi.yaml) to generate a client or import the endpoints into an API tool.
+
 - `GET /health` is public. A ready server returns `{"status":"ok"}`.
 - `GET /v1/models` and `GET /v1/models/{id}` expose `tinyasr` and its compatibility alias `whisper-1`. Both use TinyASR.
 - `POST /v1/audio/transcriptions` accepts multipart form data. Include one `file` and a `model`. Common inputs include WAV, MP3, FLAC, M4A/MP4, Ogg, WebM, AAC and AIFF. FFmpeg selects the first audio stream and converts it to 16 kHz mono.

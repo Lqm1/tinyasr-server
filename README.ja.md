@@ -71,6 +71,8 @@ console.log(result.text, result.segments);
 
 ## API の対応範囲
 
+[OpenAPI 3.1 定義ファイル](openapi.yaml) からクライアントを生成したり、API テストツールにエンドポイントを取り込んだりできます。
+
 - `GET /health` は認証不要です。起動完了後に `{"status":"ok"}` を返します。
 - `GET /v1/models` と `GET /v1/models/{id}` でモデルを確認できます。`tinyasr` と互換用の別名 `whisper-1` はいずれも TinyASR を実行します。
 - `POST /v1/audio/transcriptions` に `multipart/form-data` で `file` 1件と `model` を送ります。WAV、MP3、FLAC、M4A/MP4、Ogg、WebM、AAC、AIFF などに対応します。最初の音声ストリームを FFmpeg で 16 kHz モノラルに変換します。
