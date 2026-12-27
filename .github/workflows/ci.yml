@@ -1,0 +1,136 @@
+name: CI and release
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GIT_CLIFF: orhunp/git-cliff:2.14.2@sha256:1e696a381a1b0366bb6ccbb6bd4e50e73473fda88eab3a757b95e0d0d66c9531
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image: ${{ steps.version.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Install FFmpeg for audio tests
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: cargo test --locked
+      - name: Determine next version from Conventional Commits
+        id: version
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        run: |
+          tag=$(docker run --rm -v "$PWD:/app:ro" "$GIT_CLIFF" --bumped-version)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          fi
+
+  image:
+    needs: check
+    if: github.event_name == 'pull_request' || needs.check.outputs.version != ''
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      default_amd64: ${{ steps.push.outputs.default_amd64 }}
+      default_arm64: ${{ steps.push.outputs.default_arm64 }}
+      full_amd64: ${{ steps.push.outputs.full_amd64 }}
+      full_arm64: ${{ steps.push.outputs.full_arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: docker buildx build --load -t tinyasr-server:test .
+      - name: Test the container with the OpenAI and Vercel SDKs
+        run: bash tests/smoke.sh tinyasr-server:test
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.check.outputs.version != ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push images by digest
+        id: push
+        if: needs.check.outputs.version != ''
+        env:
+          ARCH: ${{ matrix.arch }}
+          IMAGE: ${{ needs.check.outputs.image }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          for target in default full; do
+            docker buildx build --target "$target" \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
+              --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "$RUNNER_TEMP/metadata.json" .
+            digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")
+            echo "${target}_$ARCH=$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  release:
+    needs: [check, image]
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ${{ needs.check.outputs.image }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-platform manifests
+        env:
+          AMD64: ${{ needs.image.outputs.default_amd64 }}
+          ARM64: ${{ needs.image.outputs.default_arm64 }}
+          FULL_AMD64: ${{ needs.image.outputs.full_amd64 }}
+          FULL_ARM64: ${{ needs.image.outputs.full_arm64 }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSION-full" -t "$IMAGE:full" \
+            "$IMAGE@$FULL_AMD64" "$IMAGE@$FULL_ARM64"
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+      - name: Create the GitHub release and tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '### Docker images\n\n```sh\ndocker pull %s:%s\ndocker pull %s:%s-full\n```\n' \
+            "$IMAGE" "$VERSION" "$IMAGE" "$VERSION" > "$RUNNER_TEMP/notes.md"
+          docker run --rm -v "$PWD:/app:ro" "$GIT_CLIFF" --unreleased --bump >> "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"
