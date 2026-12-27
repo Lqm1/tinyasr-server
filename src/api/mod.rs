@@ -1,6 +1,8 @@
 mod error;
 mod form;
 mod response;
+#[cfg(test)]
+mod tests;
 
 use std::{sync::Arc, time::Duration};
 
